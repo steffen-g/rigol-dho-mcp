@@ -1,4 +1,4 @@
-"""MCP server for Rigol DHO800/DHO900 series oscilloscopes.
+"""MCP server for the Rigol MHO900 oscilloscope.
 ...
 Configuration (environment variables):
     RIGOL_HOST            IP address or hostname of the scope (required)
@@ -77,7 +77,7 @@ MCP_ALLOWED_ORIGINS = _split_csv_env("MCP_ALLOWED_ORIGINS")
 MCP_ALLOWED_HOSTS = _split_csv_env("MCP_ALLOWED_HOSTS")
 
 mcp = FastMCP(
-    "rigol-dho800",
+    "rigol-mho900",
     host=os.environ.get("MCP_HOST", "0.0.0.0"),
     port=int(os.environ.get("MCP_PORT", "8000")),
     transport_security=TransportSecuritySettings(
@@ -106,22 +106,22 @@ Channel = Literal["CHAN1", "CHAN2", "CHAN3", "CHAN4"]
 
 MEASUREMENT_ITEMS = [
     "VMAX", "VMIN", "VPP", "VTOP", "VBASe", "VAMP", "VAVG", "VRMS",
-    "OVERshoot", "PREShoot", "MARea", "MPARea", "PERiod", "FREQuency",
+    "OVERShoot", "PREShoot", "MARea", "MPARea", "PERiod", "FREQuency",
     "RTIMe", "FTIMe", "PWIDth", "NWIDth", "PDUTy", "NDUTy", "TVMAX",
     "TVMIN", "PSLewrate", "NSLewrate", "VUPPer", "VMID", "VLOWer",
-    "VARiance", "PVRMS", "PPULses", "NPULses", "PEDGes", "NEDGes",
+    "ACRMS", "PVRMS", "PPULses", "NPULses", "PEDGes", "NEDGes",
 ]
 
 MeasurementItem = Literal[
     "VMAX", "VMIN", "VPP", "VTOP", "VBASe", "VAMP", "VAVG", "VRMS",
-    "OVERshoot", "PREShoot", "MARea", "MPARea", "PERiod", "FREQuency",
+    "OVERShoot", "PREShoot", "MARea", "MPARea", "PERiod", "FREQuency",
     "RTIMe", "FTIMe", "PWIDth", "NWIDth", "PDUTy", "NDUTy", "TVMAX",
     "TVMIN", "PSLewrate", "NSLewrate", "VUPPer", "VMID", "VLOWer",
-    "VARiance", "PVRMS", "PPULses", "NPULses", "PEDGes", "NEDGes",
+    "ACRMS", "PVRMS", "PPULses", "NPULses", "PEDGes", "NEDGes",
 ]
 
 TriggerSource = Literal[
-    "CHAN1", "CHAN2", "CHAN3", "CHAN4", "EXT", "ACL",
+    "CHAN1", "CHAN2", "CHAN3", "CHAN4",
     "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9",
     "D10", "D11", "D12", "D13", "D14", "D15",
 ]
@@ -132,11 +132,16 @@ TriggerSource = Literal[
 # second command — arbitrary SCPI without RIGOL_ENABLE_SCPI_RAW. ScpiClient
 # rejects control characters as a backstop, but the schema is the first line of
 # defence and it also makes the tool easier for a model to call correctly.
-MemoryDepth = Literal["AUTO", "1k", "10k", "100k", "1M", "5M", "10M", "25M", "50M"]
+# The 13 abbreviated presets (guide §3.3.2). The MHO900 also accepts free
+# numeric values (1000..5e8) — left to the scpi_command escape hatch to keep
+# the tool schema small. Max depth above 50M requires the 500 Mpts option.
+MemoryDepth = Literal["AUTO", "1k", "10k", "100k", "1M", "10M", "25M", "50M",
+                      "100M", "125M", "200M", "250M", "500M"]
 
 CursorSource = Literal[
     "CHAN1", "CHAN2", "CHAN3", "CHAN4",
     "MATH1", "MATH2", "MATH3", "MATH4",
+    "NONE",
 ]
 
 # ---------------------------------------------------------------------------
@@ -233,7 +238,7 @@ def configure_channel(
     offset: Annotated[float | None, Field(description="Vertical offset in V")] = None,
     coupling: Literal["AC", "DC", "GND"] | None = None,
     probe_ratio: Annotated[float | None, Field(description="Probe attenuation, e.g. 1, 10, 100")] = None,
-    bandwidth_limit: Literal["OFF", "20M"] | None = None,
+    bandwidth_limit: Literal["OFF", "20M", "ON", "250M"] | None = None,
     invert: bool | None = None,
 ) -> dict:
     """Configure an analog channel. Only the parameters you pass are changed;
@@ -285,7 +290,7 @@ def configure_timebase(
 
 @mcp.tool()
 def configure_trigger_edge(
-    source: Annotated[TriggerSource | None, Field(description="Trigger source: CHAN1-CHAN4, EXT, ACL (AC line), or D0-D15 (DHO900)")] = None,
+    source: Annotated[TriggerSource | None, Field(description="Trigger source: CHAN1-CHAN4, or D0-D15 (logic probe channels)")] = None,
     slope: Literal["POSitive", "NEGative", "RFALl"] | None = None,
     level: Annotated[float | None, Field(description="Trigger level in volts")] = None,
     sweep: Literal["AUTO", "NORMal", "SINGle"] | None = None,
@@ -314,8 +319,8 @@ def configure_trigger_edge(
 
 @mcp.tool()
 def configure_acquisition(
-    memory_depth: Annotated[MemoryDepth | None, Field(description="AUTO, 1k, 10k, 100k, 1M, 5M, 10M, 25M, or 50M")] = None,
-    acq_type: Literal["NORMal", "AVERages", "PEAK", "ULTRa"] | None = None,
+    memory_depth: Annotated[MemoryDepth | None, Field(description="AUTO, 1k, 10k, 100k, 1M, 10M, 25M, 50M, 100M, 125M, 200M, 250M, or 500M")] = None,
+    acq_type: Literal["NORMal", "PEAK", "AVERages", "HRESolution"] | None = None,
     averages: Annotated[int | None, Field(description="Average count (power of 2, 2-65536); only for AVERages mode")] = None,
 ) -> dict:
     """Set acquisition memory depth, mode, and average count."""
@@ -501,6 +506,145 @@ def measure_between(
 
 
 # ---------------------------------------------------------------------------
+# DVM (guide §3.10)
+# ---------------------------------------------------------------------------
+
+
+@mcp.tool()
+def configure_dvm(
+    enabled: Annotated[bool | None, Field(description="Enable or disable the DVM (default OFF)")] = None,
+    source: Annotated[Channel | None, Field(description="Analog channel to measure: CHAN1-CHAN4")] = None,
+    mode: Annotated[
+        Literal["ACRMs", "DC", "DCRMS"] | None,
+        Field(description="ACRMs = RMS with DC component removed; DC = DC value; DCRMS = RMS including DC"),
+    ] = None,
+) -> dict:
+    """Configure the built-in DVM (4-digit voltage measurement).
+
+    DVM measurements are asynchronous from the acquisition system — the DVM
+    is always acquiring, with no run/stop coupling. Only the parameters you
+    pass are changed; the tool returns the resulting settings.
+    """
+    s = scope()
+    if enabled is not None:
+        s.write(f":DVM:ENABle {'ON' if enabled else 'OFF'}")
+    if source is not None:
+        s.write(f":DVM:SOURce {source}")
+    if mode is not None:
+        s.write(f":DVM:MODE {mode}")
+    return {
+        "enabled": s.query(":DVM:ENABle?") == "1",
+        "source": s.query(":DVM:SOURce?"),
+        "mode": s.query(":DVM:MODE?"),
+    }
+
+
+@mcp.tool()
+def get_dvm() -> dict:
+    """Read the current DVM voltage value and settings.
+
+    The DVM is always acquiring (independent of run/stop state). 'value' is
+    the current reading in volts from :DVM:CURRENt? — a plain decimal (e.g.
+    0.000000). If it doesn't parse as a number it is returned verbatim.
+    """
+    s = scope()
+    raw = s.query(":DVM:CURRENt?")
+    try:
+        value = float(raw)
+    except ValueError:
+        value = raw
+    return {
+        "enabled": s.query(":DVM:ENABle?") == "1",
+        "source": s.query(":DVM:SOURce?"),
+        "mode": s.query(":DVM:MODE?"),
+        "value": value,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Frequency counter (guide §3.7)
+# ---------------------------------------------------------------------------
+
+CounterMode = Literal["FREQuency", "PERiod", "TOTAlize"]
+CounterSource = TriggerSource
+
+
+@mcp.tool()
+def configure_counter(
+    enabled: Annotated[bool | None, Field(description="Enable or disable the counter (default OFF)")] = None,
+    source: Annotated[CounterSource | None, Field(description="CHAN1-CHAN4, or D0-D15 (digital sources require a connected logic probe)")] = None,
+    mode: Annotated[
+        CounterMode | None,
+        Field(description="FREQuency (Hz), PERiod (seconds), or TOTAlize (edge-event count)"),
+    ] = None,
+    ndigits: Annotated[int | None, Field(ge=3, le=6, description="Resolution digits 3-6; no effect in TOTAlize mode")] = None,
+    totalize_stats: Annotated[bool | None, Field(description="Enable the statistical function; applies only in FREQuency/PERiod mode (no effect in TOTAlize mode)")] = None,
+) -> dict:
+    """Configure the built-in frequency counter.
+
+    Note: :COUNter:MODE? returns the abbreviated form (FREQ, PER, or TOT).
+    'ndigits' and the statistical function ('totalize_stats') apply only in
+    FREQuency/PERiod mode; digital sources (D0-D15) require a connected
+    logic probe.
+    """
+    s = scope()
+    if enabled is not None:
+        s.write(f":COUNter:ENABle {'ON' if enabled else 'OFF'}")
+    if source is not None:
+        s.write(f":COUNter:SOURce {source}")
+    if mode is not None:
+        s.write(f":COUNter:MODE {mode}")
+    if ndigits is not None:
+        s.write(f":COUNter:NDIGits {ndigits}")
+    if totalize_stats is not None:
+        s.write(f":COUNter:TOTAlize:ENABle {'ON' if totalize_stats else 'OFF'}")
+    return {
+        "enabled": s.query(":COUNter:ENABle?") == "1",
+        "source": s.query(":COUNter:SOURce?"),
+        "mode": s.query(":COUNter:MODE?"),
+        "ndigits": s.query(":COUNter:NDIGits?"),
+        "totalize_stats": s.query(":COUNter:TOTAlize:ENABle?") == "1",
+    }
+
+
+@mcp.tool()
+def get_counter() -> dict:
+    """Read the current counter value and settings.
+
+    'value' is the current reading from :COUNter:CURRENt? — in Hz in
+    FREQuency mode, seconds in PERiod mode, or the edge-event count in
+    TOTAlize mode. 'mode' is the abbreviated form (FREQ, PER, or TOT) as
+    returned by the scope. With no valid signal on the source the scope
+    returns 9.90E+37; 'invalid' is set in that case.
+    """
+    s = scope()
+    raw = s.query(":COUNter:CURRENt?")
+    try:
+        v = float(raw)
+        invalid = not math.isfinite(v) or abs(v) > 9e37
+    except ValueError:
+        v, invalid = raw, False
+    return {
+        "enabled": s.query(":COUNter:ENABle?") == "1",
+        "source": s.query(":COUNter:SOURce?"),
+        "mode": s.query(":COUNter:MODE?"),
+        "ndigits": s.query(":COUNter:NDIGits?"),
+        "totalize_stats": s.query(":COUNter:TOTAlize:ENABle?") == "1",
+        "value": v,
+        "invalid": invalid,
+    }
+
+
+@mcp.tool()
+def clear_counter_total() -> None:
+    """Clear the totalize count (:COUNter:TOTAlize:CLear).
+
+    Only valid when the counter is in TOTAlize mode.
+    """
+    scope().write(":COUNter:TOTAlize:CLear")
+
+
+# ---------------------------------------------------------------------------
 # Waveform capture
 # ---------------------------------------------------------------------------
 
@@ -611,7 +755,7 @@ if RIGOL_ENABLE_SCPI_RAW:
     def scpi_command(
         command: Annotated[str, Field(description="Raw SCPI command, e.g. ':CHANnel1:SCALe 0.1' or ':ACQuire:SRATe?'")],
     ) -> str:
-        """Send an arbitrary SCPI command from the DHO800/900 programming guide.
+        """Send an arbitrary SCPI command from the MHO900 programming guide.
 
         Commands ending in '?' are treated as queries and their response is
         returned; others are write-only. Use for anything not covered by the

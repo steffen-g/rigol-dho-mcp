@@ -1,4 +1,4 @@
-"""Local CLI for testing SCPI commands against a Rigol DHO800/900 scope
+"""Local CLI for testing SCPI commands against a Rigol MHO900 scope
 without going through an MCP client.
 
 This talks directly to ScpiClient (the same client server.py uses), so it's
@@ -13,7 +13,7 @@ Usage:
     # Interactive REPL (omit commands)
     rigol-dho-cli --host 192.168.1.50
     scpi> *IDN?
-    RIGOL TECHNOLOGIES,DHO814,...
+    RIGOL TECHNOLOGIES,MHO900,...
     scpi> :RUN
     OK
     scpi> :DISPlay:DATA? PNG
@@ -46,6 +46,17 @@ def _looks_binary(command: str) -> bool:
     return any(hint in upper for hint in _BINARY_HINTS)
 
 
+def _is_query(command: str) -> bool:
+    """True when the command is a query, including parameterized ones.
+
+    The '?' marks the command name (first token), not the whole command:
+    ':MEASure:ITEM? OVERshoot,CHANnel2' is a query even though it doesn't
+    end in '?'. Treating it as a write would send a stray ':SYSTem:ERRor?'
+    and desync the socket by one response line.
+    """
+    return command.strip().split(None, 1)[0].endswith("?")
+
+
 def _save_binary(payload: bytes, prefix: str = "capture") -> str:
     ext = "png" if payload[:8] == b"\x89PNG\r\n\x1a\n" else "bin"
     i = 1
@@ -64,7 +75,7 @@ def _run_one(client: ScpiClient, command: str) -> str:
     command = command.strip()
     if not command:
         return ""
-    is_query = command.endswith("?")
+    is_query = _is_query(command)
     if _looks_binary(command):
         payload = client.query_binary(command, timeout=20.0)
         path = _save_binary(payload)
@@ -114,7 +125,7 @@ def _repl(client: ScpiClient) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="rigol-dho-cli",
-        description="Send raw SCPI commands to a Rigol DHO800/900 scope for local testing.",
+        description="Send raw SCPI commands to a Rigol MHO900 scope for local testing.",
     )
     parser.add_argument("--host", help="Scope IP/hostname (default: RIGOL_HOST env var)")
     parser.add_argument("--port", type=int, help="SCPI port (default: RIGOL_PORT env var or 5555)")

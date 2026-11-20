@@ -1,7 +1,7 @@
 [project]
 name = "rigol-dho-mcp"
 version = "0.1.0"
-description = "MCP server for controlling Rigol DHO800/DHO900 oscilloscopes over LAN (SCPI)"
+description = "MCP server for controlling a Rigol MHO900 oscilloscope over LAN (SCPI)"
 readme = "README.md"
 requires-python = ">=3.10"
 # Both bounded at each end. The exact versions the container is built and

@@ -1,6 +1,8 @@
-# Rigol DHO800/DHO900 MCP Server
+# Rigol MHO900 MCP Server
 
-An MCP (Model Context Protocol) server for controlling and reading Rigol DHO800/DHO900 series oscilloscopes over LAN, built on the SCPI command set from the official programming guide. It talks directly to the scope's raw SCPI socket on port 5555, so there's no VISA install to deal with.
+An MCP (Model Context Protocol) server for controlling and reading a Rigol MHO900 oscilloscope over LAN, built on the SCPI command set from the official programming guide. It talks directly to the scope's raw SCPI socket on port 5555, so there's no VISA install to deal with.
+
+> **Provenance:** this is a modified fork of [mattjax16/rigol-dho-mcp](https://github.com/mattjax16/rigol-dho-mcp) (`main`), adapted from the DHO800/DHO900 to target the MHO900 only. The package name (`rigol_dho_mcp`), console scripts (`rigol-dho-mcp`, `rigol-dho-cli`), and env var names were kept from the original project.
 
 > **Note:** This server is currently pinned to `mcp<2.0.0`. The official MCP Python SDK's v2.0 release renames `FastMCP` to `MCPServer` and moves it out of `mcp.server.fastmcp`, which breaks this server's imports as written. The pin in `pyproject.toml` keeps deploys working until `server.py` is migrated to the v2 API.
 
@@ -22,11 +24,17 @@ An MCP (Model Context Protocol) server for controlling and reading Rigol DHO800/
 | `configure_cursors` | Set cursor mode (OFF/MANual/TRACk), type, source, and positions |
 | `get_cursor_values` | Read cursor positions and delta/frequency readouts |
 | `measure_between` | Delay or phase between two channels (RRDelay, FFPHase, etc.) |
+| `configure_dvm` | Enable the DVM (4-digit voltmeter), select channel and mode (ACRMs/DC/DCRMS) |
+| `get_dvm` | Read the current DVM voltage value and settings |
+| `configure_counter` | Enable the counter, select source, mode, resolution digits, totalize stats |
+| `get_counter` | Read the current counter value (Hz, seconds, or count) and settings |
+| `clear_counter_total` | Clear the totalize count |
 
 ## Scope setup
 
 1. Connect the scope to your LAN and grab its IP address under `Utility > IO` on the scope.
 2. That's really it. The raw SCPI socket on port 5555 is open by default.
+3. Optional: connect a logic probe to use the D0–D15 digital sources for edge triggering and the frequency counter.
 
 ## Run locally (stdio)
 
@@ -50,7 +58,7 @@ RIGOL_HOST=192.168.1.100 rigol-dho-cli "*IDN?" ":CHANnel1:SCALe?"
 # interactive REPL: omit the commands
 RIGOL_HOST=192.168.1.100 rigol-dho-cli
 scpi> *IDN?
-RIGOL TECHNOLOGIES,DHO814,...
+RIGOL TECHNOLOGIES,MHO900,...
 scpi> :RUN
 OK (system error queue: 0,"No error")
 scpi> :DISPlay:DATA? PNG
@@ -58,7 +66,7 @@ binary response (34521 bytes) -> saved to capture_00001.png
 scpi> quit
 ```
 
-It reads the same `RIGOL_HOST` / `RIGOL_PORT` / `RIGOL_TIMEOUT` env vars as the server (or pass `--host` / `--port` / `--timeout` directly). Queries (commands ending in `?`) print the response; writes are followed by a `:SYSTem:ERRor?` check so a typo shows up immediately. Binary responses (screenshots, waveform data) are saved to a file in the current directory instead of being dumped to the terminal.
+It reads the same `RIGOL_HOST` / `RIGOL_PORT` / `RIGOL_TIMEOUT` env vars as the server (or pass `--host` / `--port` / `--timeout` directly). Queries (command names ending in `?`, including parameterized ones like `:MEASure:ITEM? VPP,CHAN1`) print the response; writes are followed by a `:SYSTem:ERRor?` check so a typo shows up immediately. Binary responses (screenshots, waveform data) are saved to a file in the current directory instead of being dumped to the terminal.
 
 ## Run with Docker
 
@@ -113,7 +121,7 @@ This is a standard MCP server, so any client that speaks MCP over stdio or strea
 ```json
 {
   "mcpServers": {
-    "rigol-dho800": {
+    "rigol-mho900": {
       "command": "rigol-dho-mcp",
       "env": { "RIGOL_HOST": "192.168.1.100" }
     }
@@ -126,7 +134,7 @@ This is a standard MCP server, so any client that speaks MCP over stdio or strea
 ```json
 {
   "mcpServers": {
-    "rigol-dho800": {
+    "rigol-mho900": {
       "url": "http://localhost:8000/mcp"
     }
   }
@@ -138,7 +146,7 @@ If your client doesn't support remote MCP servers natively, use `mcp-remote` as 
 ```json
 {
   "mcpServers": {
-    "rigol-dho800": {
+    "rigol-mho900": {
       "command": "npx",
       "args": ["mcp-remote", "http://localhost:8000/mcp"]
     }
@@ -209,6 +217,7 @@ The `scpi_command` tool is **opt-in** via the `RIGOL_ENABLE_SCPI_RAW=1` environm
 - Deep-memory reads (`get_waveform` with `mode="memory"`) need the scope in the STOP state, so call `run_control("stop")` first. Data comes back in chunks and gets decimated to `max_points` before returning.
 - Waveform samples are scaled to volts using the preamble: `V = (raw − YORigin − YREFerence) × YINCrement`.
 - A measurement value near `9.9e37` just means it's invalid for the current signal. `get_measurement` flags this for you.
+- The DVM is asynchronous from the acquisition system — it's always acquiring, so DVM readings don't depend on run/stop state. The counter's digital sources (D0–D15) need a connected logic probe, and `get_counter`'s `mode` comes back abbreviated (`FREQ`/`PER`/`TOT`). With no valid signal, the counter (like measurements) reports `9.90E+37`, which `get_counter` flags as `invalid`.
 - `scpi_command` is opt-in (set `RIGOL_ENABLE_SCPI_RAW=1`). It checks `:SYSTem:ERRor?` after write-only commands, so a typo in raw SCPI shows up right away instead of failing silently.
 
 ## Known issue: pending MCP v2 migration

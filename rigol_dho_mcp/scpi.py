@@ -1,4 +1,4 @@
-"""Minimal SCPI-over-TCP client for Rigol DHO800/DHO900 oscilloscopes.
+"""Minimal SCPI-over-TCP client for the Rigol MHO900 oscilloscope.
 
 The scope exposes a raw SCPI socket on port 5555 (LAN). Commands are
 newline-terminated ASCII. Binary responses (screenshots, waveform data)
@@ -19,12 +19,12 @@ from typing import NoReturn
 
 logger = logging.getLogger(__name__)
 
-# Caps on anything sized by the remote endpoint. A real DHO800/900 never
+# Caps on anything sized by the remote endpoint. A real MHO900 never
 # approaches either, but the TMC header and the line reader are both driven by
 # bytes the instrument chooses, so a malfunctioning or spoofed endpoint could
 # otherwise dictate an arbitrarily large allocation.
 _MAX_LINE = 1 << 20  # 1 MiB; ASCII SCPI responses are a few hundred bytes
-_MAX_BLOCK = 64 << 20  # 64 MiB; well above a full 50M-point deep-memory chunk
+_MAX_BLOCK = 64 << 20  # 64 MiB; well above a full 500 Mpts deep-memory chunk
 
 
 class ScpiError(Exception):
